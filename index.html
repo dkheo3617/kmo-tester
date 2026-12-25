@@ -2037,6 +2037,7 @@ function bankParseNos(q){   // 「1~30」, 「5, 9-11, 30」 → [[1,30]] / [[5,
   return q.split(/[,\s]+/).filter(Boolean).map(t => { const m = t.match(/^(\d+)(?:[~\-–](\d+))?$/); if (!m) return null; const a = +m[1], b = m[2] ? +m[2] : a; return [Math.min(a, b), Math.max(a, b)]; }).filter(Boolean);
 }
 const bankOk = r => ['정답확인', '검수완료'].includes((r.검수 || {}).상태);   // 정답을 대조하거나 직접 풀어 확인한 문항
+const bankBad = r => (r.검수 || {}).상태 === '확인필요';   // 조건이 서로 맞지 않는 등 흠이 있는 문항 — 자동 출제·무작위 고르기에서 뺌(목록에서 직접 고를 수는 있음)
 async function bankFilter(){
   const f = BANK.f, ents = bankEntries().filter(e => !f.group || bankGroupOf(e) === f.group);
   let rs = await bankLoadEntries(ents);
@@ -2056,7 +2057,7 @@ function bankCardHTML(r, picked){
   const o = r.출처 || {}, a = bankAnswer(r), fig = bankFigNames(r).length, draw = bankNeedsDrawing(r);
   return `<div class="bq${picked ? ' on' : ''}" data-bq="${esc(r.id)}"><div class="bqh"><label><input type="checkbox" data-bpick="${esc(r.id)}"${picked ? ' checked' : ''}> <b>${esc(o.번호 ?? '')}</b></label>
     <span class="mute">${esc(o.교재 || '')} · ${esc(bankUnitName(r))}${r.유형 && r.유형 !== o.단원명 ? ' · ' + esc(r.유형) : ''} · 난이도 ${esc(r.난이도 ?? '-')} · ${esc(r.형식 || '')}${fig ? ` · 그림 ${fig}` : ''}</span>
-    ${draw ? '<span class="pill p-bad">도형 그림 빠짐</span>' : ''}${bankUsed()[r.id] ? `<span class="pill">낸 문제: ${esc(bankUsed()[r.id])}</span>` : ''}<span class="mute" style="margin-left:auto;font-size:11px">${esc(r.id)}</span></div>
+    ${draw ? '<span class="pill p-bad">도형 그림 빠짐</span>' : ''}${bankBad(r) ? '<span class="pill p-bad">확인필요 · 자동 출제 제외</span>' : ''}${bankUsed()[r.id] ? `<span class="pill">낸 문제: ${esc(bankUsed()[r.id])}</span>` : ''}<span class="mute" style="margin-left:auto;font-size:11px">${esc(r.id)}</span></div>
     <div class="bqs">${mathHTML(bankStatement(r))}</div><div class="bqf" data-bfig="${esc(r.id)}"></div>
     <div class="mute" style="font-size:12px">정답: ${a ? mathHTML('$' + a.replace(/\$/g, '') + '$') : '-'}</div></div>`;
 }
@@ -2109,7 +2110,7 @@ async function bankPaintFigs(){
   }
 }
 function bankPickRandom(n){
-  const pool = BANK.list.filter(r => !BANK.sel.some(s => s.id === r.id)); if (!pool.length) return;
+  const pool = BANK.list.filter(r => !bankBad(r) && !BANK.sel.some(s => s.id === r.id)); if (!pool.length) return;
   const byLv = {}; pool.forEach(r => (byLv[r.난이도 || 0] = byLv[r.난이도 || 0] || []).push(r));
   Object.values(byLv).forEach(a => a.sort(() => Math.random() - 0.5));
   const lvs = Object.keys(byLv).sort((a, b) => a - b), got = [];
@@ -2219,7 +2220,7 @@ async function bankCands(o){
   return rs;
 }
 function bankPick(cands, slots, o, modes){
-  let pool = cands.slice();
+  let pool = cands.filter(r => !bankBad(r));
   if (o.skipUsed){ const fresh = pool.filter(r => !bankUsed()[r.id]); if (fresh.length >= slots.length) pool = fresh; }
   if (pool.length < slots.length) throw new Error(`고른 범위에 문제가 ${pool.length}개뿐입니다(필요 ${slots.length}개). 범위를 넓혀 주세요.`);
   const lv = pool.map(r => r.난이도 || 3).sort((a, b) => a - b), order = slots.map((s, i) => i).sort((a, b) => (slots[a].w - slots[b].w) || (a - b));
