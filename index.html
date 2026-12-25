@@ -2022,10 +2022,12 @@ function bankPlain(t){ let s = String(t || ''); for (let k = 0; k < 4; k++) s = 
   return s.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2').replace(/\\(triangle)/g, '△').replace(/\\(angle)/g, '∠').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}$]|\\[,;!]/g, '').replace(/\s+/g, ' ').trim(); }
 function bankStatement(r){
   let s = (r.지시문 ? bankClean(r.지시문) + '\n' : '') + bankClean(r.본문);
-  if ((r.선택지 || []).length) s += '\n' + r.선택지.map((c, i) => '①②③④⑤⑥⑦⑧'[i] + ' ' + bankClean(c)).join('   ');
+  if ((r.선택지 || []).length && !bankAllFigOpts(r)) s += '\n' + r.선택지.map((c, i) => '①②③④⑤⑥⑦⑧'[i] + ' ' + bankClean(c)).join('   ');
   if ((r.소문항 || []).length) s += '\n' + r.소문항.map((c, i) => `(${i + 1}) ` + bankClean(c)).join('\n');
   return s.trim();
 }
+function bankAllFigOpts(r){ const o = r.선택지 || []; return o.length > 0 && o.every(c => /\[\[img:/.test(c) && !bankClean(c)); }   // 선택지가 모두 그림뿐 → 번호는 그림 옆에만 적음
+function bankFigNo(r, name){ const k = (r.선택지 || []).findIndex(c => String(c).normalize('NFC').includes('[[img:' + name + ']]')); return k < 0 || [r.지시문, r.본문].join(' ').normalize('NFC').includes('[[img:' + name + ']]') ? '' : '①②③④⑤⑥⑦⑧'[k]; }   // 선택지 그림의 번호(문제 그림이면 '')
 function bankFigNames(r){ const t = [r.지시문, r.본문, ...(r.선택지 || []), ...(r.소문항 || [])].join(' '); return [...new Set([...t.matchAll(/\[\[img:([^\]]+)\]\]/g)].map(m => m[1].normalize('NFC')))]; }
 function bankFigFile(r, name){ const p = (r.그림파일 || []).find(x => x.endsWith('/' + name) || x === name); return (p && BANK.files.get(p.normalize('NFC'))) || BANK.byName[name] || null; }
 function bankNeedsDrawing(r){ return /\[\[도형\]\]/.test([r.지시문, r.본문, ...(r.선택지 || [])].join(' ')) || ((r.그림데이터 || []).length > 0); }
@@ -2101,7 +2103,9 @@ async function bankPaintFigs(){
     if (el.dataset.done) continue; el.dataset.done = '1';
     const r = BANK.list.find(x => x.id === el.dataset.bfig) || BANK.sel.find(x => x.id === el.dataset.bfig); if (!r) continue;
     for (const nm of bankFigNames(r)){ let u = null; try { u = await bankImgURL(r, nm); } catch(e){} if (!u) { el.insertAdjacentHTML('beforeend', `<span class="pill p-bad">그림 파일 없음: ${esc(nm)}</span>`); continue; }
-      const img = document.createElement('img'); img.src = u; img.style.cssText = 'max-width:260px;max-height:200px;margin:4px 8px 0 0'; el.appendChild(img); }
+      const img = document.createElement('img'); img.src = u; img.style.cssText = 'max-width:260px;max-height:200px;margin:4px 8px 0 0'; const no = bankFigNo(r, nm);
+      if (no){ const w = document.createElement('span'); w.className = 'bqo'; w.style.cssText = 'display:inline-flex;vertical-align:top;align-items:flex-start;gap:4px;margin-right:10px'; w.textContent = no;
+        if (!el.querySelector('.bqo') && el.querySelector('img')) el.appendChild(document.createElement('br')); w.appendChild(img); el.appendChild(w); } else el.appendChild(img); }
   }
 }
 function bankPickRandom(n){
@@ -2113,10 +2117,22 @@ function bankPickRandom(n){
   got.sort((a, b) => (a.난이도 || 0) - (b.난이도 || 0));
   BANK.sel.push(...got);
 }
-async function bankFigureDataURL(r){       // 문제 그림 여러 장을 위아래로 이어 한 장(PNG)으로
-  const imgs = [];
+function bankOptSheet(opts, top){       // 선택지 그림들을 번호와 함께 한 장으로 — 시험지 그림 칸(가로 120 : 세로 80)에 가장 크게 들어가는 줄 수로
+  const cw = Math.max(...opts.map(o => o.im.naturalWidth)), ch = Math.max(...opts.map(o => o.im.naturalHeight)), gap = 24, topH = top.reduce((h, i) => h + i.naturalHeight + 16, 0), topW = Math.max(0, ...top.map(i => i.naturalWidth));
+  let best = null;
+  for (let c = 2; c <= Math.min(5, opts.length); c++){ const rows = Math.ceil(opts.length / c), fs = Math.max(18, Math.round(c * cw * 0.05)), lw = Math.round(fs * 1.5), W = c * (cw + lw + gap) - gap, H = rows * (ch + gap) - gap, k = Math.min(120 / Math.max(W, topW), 80 / (H + topH)); if (!best || k > best.k) best = { c, fs, lw, W, H, k }; }
+  if (!best){ const fs = Math.max(18, Math.round(cw * 0.1)); best = { c: 1, fs, lw: Math.round(fs * 1.5), W: cw + Math.round(fs * 1.5), H: opts.length * (ch + gap) - gap }; }
+  const cv = document.createElement('canvas'); cv.width = cv.naturalWidth = best.W; cv.height = cv.naturalHeight = best.H; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#000'; g.font = `${best.fs}px "Apple SD Gothic Neo","Malgun Gothic",sans-serif`; g.textBaseline = 'middle';
+  opts.forEach((o, i) => { const x = (i % best.c) * (cw + best.lw + gap), y = Math.floor(i / best.c) * (ch + gap); g.fillText(o.no, x, y + best.fs * 0.8); g.drawImage(o.im, x + best.lw, y); });
+  return cv;
+}
+async function bankFigureDataURL(r){       // 문제 그림 여러 장을 위아래로 이어 한 장(PNG)으로(선택지 그림은 ①~⑤ 번호를 붙여 아래에 줄지어 놓음)
+  const imgs = [], opts = [];
   for (const nm of bankFigNames(r)){ const url = await bankImgURL(r, nm); if (!url) continue;
-    const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }).catch(() => null); if (im.naturalWidth) imgs.push(im); }
+    const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }).catch(() => null); if (!im.naturalWidth) continue;
+    const no = bankFigNo(r, nm); if (no) opts.push({ im, no }); else imgs.push(im); }
+  if (opts.length) imgs.push(bankOptSheet(opts, imgs));
   if (!imgs.length) return null;
   const gap = 16, W = Math.min(1400, Math.max(...imgs.map(i => i.naturalWidth))), sc = imgs.map(i => Math.min(1, W / i.naturalWidth));
   const H = imgs.reduce((h, im, k) => h + Math.round(im.naturalHeight * sc[k]) + (k ? gap : 0), 0);
