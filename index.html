@@ -1825,7 +1825,7 @@ function viewAuto(){
       <div class="row"><span class="lab">문항 유사도</span>${Object.entries(SIM).map(([k, v]) => `<label>${v.label} <input class="aMix" data-k="${k}" style="width:48px" inputmode="numeric" value="${esc(mix[k] || 0)}">%</label>`).join('')}<span class="mute" id="aMixOut"></span></div>
       <div class="row"><span class="lab">그림 문제</span><label><input id="aFigPct" style="width:48px" inputmode="numeric" value="${esc(o.figPct ?? '')}" placeholder="-">%</label><span class="mute" style="font-size:12px">비우면 상관없음 · 0이면 그림 없는 문제만 · 50이면 절반</span></div>
       <div class="row"><span class="lab">이미 낸 문제</span><label><input type="checkbox" id="aSkip"${o.skipUsed === false ? '' : ' checked'}> 빼기${uc ? ` (${uc}문제)` : ''}</label>${isB ? '' : `<button class="btn gray sm" type="button" data-used="${b ? esc(b.id) : ''}">낸 문제 적기</button>`}
-        ${ae ? `<label><input type="checkbox" id="aExact"${o.nExact ? ' checked' : ''}> 문항 번호 개수만큼 출제</label>` : ''}</div>
+        ${isB ? `<label><input type="checkbox" id="aOk"${o.okOnly ? ' checked' : ''}> 정답 확인된 문제만</label>` : ''}${ae ? `<label><input type="checkbox" id="aExact"${o.nExact ? ' checked' : ''}> 문항 번호 개수만큼 출제</label>` : ''}</div>
       <div class="row"><span class="lab">배점</span>${ae ? `<label>문항별 <input id="aEP" style="width:120px" value="${esc(o.epAE || '')}" placeholder="비우면 똑같이"></label>`
         : `<label>정답 <input id="aAP" style="width:90px" value="${esc(o.ap || '5')}" placeholder="5"></label><label>서술 <input id="aEP" style="width:90px" value="${esc(o.ep || '')}" placeholder="비우면 자동"></label>`}</div>
       <div class="row"><span class="lab">시험 이름</span><input id="aTitle" placeholder="비우면 「반 유형」" style="width:200px"></div>
@@ -1893,7 +1893,7 @@ function bindAuto(){
       const prev = S.settings.autoLast || {}, kind = (document.querySelector('[name=aKind]:checked') || {}).value || '0', ae = kind === '1', v = id => $(id) ? $(id).value.trim() : '';
       const o = { ...prev, kind, bookId: $('aBook').value, date: $('aDate').value, course: $('aCourse').value, title: $('aTitle').value.trim(), total: +$('aTotal').value || 100,
         units: [...document.querySelectorAll('.aUnit:checked')].map(x => x.value), from: +$('aFrom').value || 0, to: +$('aTo').value || 0, nos: v('aNos'),
-        skipUsed: $('aSkip').checked, testType: $('aType').value, note: $('aNote').value.trim(), figPct: $('aFigPct') ? $('aFigPct').value.trim() : '',
+        skipUsed: $('aSkip').checked, okOnly: !!($('aOk') && $('aOk').checked), testType: $('aType').value, note: $('aNote').value.trim(), figPct: $('aFigPct') ? $('aFigPct').value.trim() : '',
         mix: Object.fromEntries([...document.querySelectorAll('.aMix')].map(x => [x.dataset.k, Math.max(0, +x.value || 0)])) };
       if (ae){ o.nAE = +$('aN').value || 5; o.epAE = v('aEP'); o.nExact = !!($('aExact') && $('aExact').checked); }
       else { o.n = +$('aN').value || 10; o.ap = v('aAP'); o.eq = v('aEQ'); o.ep = v('aEP'); }
@@ -1907,7 +1907,7 @@ function bindAuto(){
       document.querySelectorAll('.aMix').forEach(x => m[x.dataset.k] = +x.value || 0); const c = mixCounts(m, n);
       $('aMixOut').textContent = sum(Object.values(m)) ? '→ ' + Object.keys(SIM).filter(k => c[k]).map(k => `${SIM[k].label} ${c[k]}문항`).join(' · ') : '비중을 하나 이상 넣어 주세요'; };
     mixOut(); document.querySelectorAll('.aMix').forEach(x => x.addEventListener('input', mixOut)); $('aN').addEventListener('change', mixOut);
-    for (const id of ['aType', 'aDate', 'aCourse', 'aFrom', 'aTo', 'aNos', 'aN', 'aAP', 'aEQ', 'aEP', 'aTotal', 'aNote', 'aSkip', 'aExact', 'aFigPct']) if ($(id)) $(id).addEventListener('change', collect);
+    for (const id of ['aType', 'aDate', 'aCourse', 'aFrom', 'aTo', 'aNos', 'aN', 'aAP', 'aEQ', 'aEP', 'aTotal', 'aNote', 'aSkip', 'aOk', 'aExact', 'aFigPct']) if ($(id)) $(id).addEventListener('change', collect);
     document.querySelectorAll('.aMix').forEach(x => x.addEventListener('change', collect));
     $('aRun').onclick = () => { const o = collect();
       if (!sum(Object.values(o.mix))) return toast('문항 유사도 비중을 하나 이상 넣어 주세요');
@@ -1924,7 +1924,7 @@ function bindAuto(){
 // ------------------------------------------------------------ 화면
 // ------------------------------------------------------------ 문제은행 폴더에서 골라 시험지 만들기
 // 「과사람/문제은행」 폴더(index.json + 교재별 단원 JSON + img/)를 그대로 읽음. 폴더는 이 화면에서만 쓰고, 시험을 만들 때 고른 문제의 글·그림을 시험 안에 복사해 둠.
-const BANK = { files: null, byName: {}, root: '', index: null, cache: {}, list: [], sel: [], f: { book: '', group: '', units: [], q: '', lv: '', form: '', intOnly: false, skipUsed: true }, page: 0, err: '', seq: 0, busy: false };
+const BANK = { files: null, byName: {}, root: '', index: null, cache: {}, list: [], sel: [], f: { book: '', group: '', units: [], q: '', lv: '', form: '', intOnly: false, okOnly: false, skipUsed: true }, page: 0, err: '', seq: 0, busy: false };
 
 // ---- 구글드라이브에서 직접 읽기(사이트 판: 로그인한 Google 계정으로 drive.readonly) ----
 const BANK_DRIVE_ID = '1A52MYFWCg2Mn8tji6D9FXvqkfp8gki-V';   // 「과사람/문제은행」
@@ -2034,6 +2034,7 @@ function bankParseNos(q){   // 「1~30」, 「5, 9-11, 30」 → [[1,30]] / [[5,
   if (!/^[\d\s,~\-–]+$/.test(q) || !/\d/.test(q)) return null;
   return q.split(/[,\s]+/).filter(Boolean).map(t => { const m = t.match(/^(\d+)(?:[~\-–](\d+))?$/); if (!m) return null; const a = +m[1], b = m[2] ? +m[2] : a; return [Math.min(a, b), Math.max(a, b)]; }).filter(Boolean);
 }
+const bankOk = r => ['정답확인', '검수완료'].includes((r.검수 || {}).상태);   // 정답을 대조하거나 직접 풀어 확인한 문항
 async function bankFilter(){
   const f = BANK.f, ents = bankEntries().filter(e => !f.group || bankGroupOf(e) === f.group);
   let rs = await bankLoadEntries(ents);
@@ -2041,6 +2042,7 @@ async function bankFilter(){
   if (f.lv) rs = rs.filter(r => String(r.난이도) === f.lv);
   if (f.form) rs = rs.filter(r => f.form === '증명' ? bankAnswer(r) === '(증명)' : (r.형식 || '').startsWith(f.form));
   if (f.intOnly) rs = rs.filter(r => bankIntAns(r) !== null);
+  if (f.okOnly) rs = rs.filter(bankOk);
   if (f.skipUsed) rs = rs.filter(r => !bankUsed()[r.id]);
   if (f.q){ const q = f.q.trim(), nos = bankParseNos(q);
     if (nos) rs = rs.filter(r => { const a = String((r.출처 || {}).번호 ?? '').split('~').map(Number), lo = a[0], hi = a[1] || a[0]; return nos.some(([x, y]) => lo <= y && hi >= x); });
@@ -2079,6 +2081,7 @@ function viewBank(head, common){
     <input id="bkQ" placeholder="번호(1~30, 5,9-11) 또는 글 검색" value="${esc(f.q)}" style="width:170px"></div>
   ${units.length ? `<div class="row" style="margin-top:8px;gap:4px 12px"><span class="mute" style="font-size:12px">단원</span>${units.map(u => `<label style="font-size:13px"><input type="checkbox" class="bkUnit" value="${esc(u)}"${f.units.includes(u) ? ' checked' : ''}> ${esc(u)}</label>`).join('')}</div>` : ''}
   <div class="row" style="margin-top:8px"><label><input type="checkbox" id="bkInt"${f.intOnly ? ' checked' : ''}> 정답이 0~999 정수인 문제만</label>
+    <label><input type="checkbox" id="bkOk"${f.okOnly ? ' checked' : ''}> 정답 확인된 문제만</label>
     <label><input type="checkbox" id="bkSkip"${f.skipUsed ? ' checked' : ''}> 이미 낸 문제 빼기</label>
     <span class="mute">${BANK.busy ? '<span class="busy"></span> 찾는 중…' : BANK.list.length + '문제'}</span>
     <label>무작위로 <input id="bkRandN" style="width:44px" inputmode="numeric" value="${ae ? (o.nAE || 5) : (o.n || 10)}"> 문제</label><button class="btn gray sm" id="bkRand"${BANK.list.length ? '' : ' disabled'}>담기(난이도 고르게)</button></div>
@@ -2165,6 +2168,7 @@ function bindBank(){
   $('bkForm').onchange = e => { BANK.f.form = e.target.value; refilter(); };
   $('bkQ').onchange = e => { BANK.f.q = e.target.value; refilter(); };
   $('bkInt').onchange = e => { BANK.f.intOnly = e.target.checked; refilter(); };
+  $('bkOk').onchange = e => { BANK.f.okOnly = e.target.checked; refilter(); };
   $('bkSkip').onchange = e => { BANK.f.skipUsed = e.target.checked; refilter(); };
   document.querySelectorAll('.bkUnit').forEach(c => c.onchange = () => { BANK.f.units = [...document.querySelectorAll('.bkUnit:checked')].map(x => x.value); refilter(); });
   }
@@ -2195,6 +2199,7 @@ async function bankCands(o){
   if (o.units && o.units.length) rs = rs.filter(r => o.units.includes(bankUnitName(r)));
   const nos = o.nos ? bankParseNos(String(o.nos)) : null;
   if (nos) rs = rs.filter(r => { const a = String((r.출처 || {}).번호 ?? '').split('~').map(Number), lo = a[0], hi = a[1] || a[0]; return nos.some(([x, y]) => lo <= y && hi >= x); });
+  if (o.okOnly) rs = rs.filter(bankOk);
   return rs;
 }
 function bankPick(cands, slots, o, modes){
@@ -2334,10 +2339,10 @@ function bankPickPanelHTML(){
 async function bankRefreshAIList(o){ const k = ++BANK.seq; BANK.busy = true; try { const rs = await bankCands({ ...o, nos: o.nos }); if (k === BANK.seq){ BANK.list = rs; BANK.page = 0; } } finally { if (k === BANK.seq) BANK.busy = false; } }
 function bankAIHook(){   // AI 화면: 문제은행 교재를 고르면 범위 안 문제 목록을 새로 읽음
   const box = document.getElementById('bkPickBox'); if (!box) return;
-  const o = S.settings.autoLast || {}, key = [o.bookId, (o.units || []).join('|'), o.nos || ''].join('#');
+  const o = S.settings.autoLast || {}, key = [o.bookId, (o.units || []).join('|'), o.nos || '', o.okOnly ? 1 : 0].join('#');
   if (BANK.listKey !== key){ BANK.listKey = key; bankRefreshAIList(o).then(() => render()).catch(e => toast(e.message || String(e))); }
   document.querySelectorAll('.aUnit').forEach(c => c.addEventListener('change', () => setTimeout(() => { const ol = S.settings.autoLast || {}; ol.units = [...document.querySelectorAll('.aUnit:checked')].map(x => x.value); save(); render(); }, 0)));
-  const nos = document.getElementById('aNos'); if (nos) nos.addEventListener('change', () => setTimeout(render, 0));
+  for (const id of ['aNos', 'aOk']){ const el = document.getElementById(id); if (el) el.addEventListener('change', () => setTimeout(render, 0)); }
 }
 function bankLoadButtonsHTML(){
   return `<span class="row" style="gap:6px">${CLOUD_MODE ? `<button class="btn gray sm" id="bkDrive"${BUSY ? ' disabled' : ''}>문제은행 불러오기(구글드라이브)</button>` : ''}<label class="btn gray sm" style="display:inline-block">${CLOUD_MODE ? '컴퓨터 폴더' : '문제은행 폴더 불러오기'}<input type="file" id="bkDir" webkitdirectory multiple hidden></label></span>`;
