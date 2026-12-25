@@ -315,6 +315,7 @@ const nameOf = no => (S.roster.find(r => r.no === no) || {}).name || '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const imgKey = (eid, no, q) => `ess:${eid}:${no}:${q}`;
 const probImgKey = (eid, i) => `prob:${eid}:${i}`;
+const solImgKey = (eid, i) => `prob:${eid}:sol${i}`;   // 해설 그림(문제은행 교재 해설이 그림일 때)
 const IMG = {};   // 메모리 캐시
 async function getImg(k){ if (!(k in IMG)) IMG[k] = await DB.get(k) || null; return IMG[k]; }
 async function setImg(k, v){ IMG[k] = v; await DB.set(k, v); }
@@ -1173,7 +1174,8 @@ async function paperHTML(ex, kind, list){
     const body = p.img && !p.statement ? '' : mathHTML(p.statement || '(문제 없음)');
     let sol = '';
     if (solved){
-      sol = `<div class="sol">${AE(ex) && !String(ex.answers[i] || '').trim() ? '' : `<div class="ans">정답 <b>${mathHTML(String(ex.answers[i] ?? ''))}</b></div>`}${p.solution ? `<div class="stx">${mathHTML(p.solution)}</div>` : ''}
+      const solImg = p.solImg ? await getImg(solImgKey(ex.id, i)) : null;
+      sol = `<div class="sol">${AE(ex) && !String(ex.answers[i] || '').trim() ? '' : `<div class="ans">정답 <b>${mathHTML(String(ex.answers[i] ?? ''))}</b></div>`}${p.solution ? `<div class="stx">${mathHTML(p.solution)}</div>` : ''}${solImg ? `<div class="solfig"><img src="${solImg}" alt="${i+1}번 해설"></div>` : ''}
         ${(p.rubric || []).length ? `<div class="rub"><b>${AE(ex) ? '채점 기준' : '서술 채점 기준'} (${ex.essPts[i]}점)</b><ol>${p.rubric.map(r => `<li>${mathHTML(r.desc)} <span>— ${esc(r.points)}점</span></li>`).join('')}</ol></div>` : ''}</div>`;
     }
     blocks.push(`<section class="q${perPage === 1 || solved ? ' full' : ' half'}"><div class="qh"><span class="qn">${i+1}</span><span class="pt">${pointLabel(ex, i)}</span></div>
@@ -1195,7 +1197,7 @@ async function paperHTML(ex, kind, list){
   section.q.half:nth-of-type(2n){break-after:page}
   .qh{display:flex;align-items:baseline;gap:2.5mm;margin-bottom:1.5mm}.qn{font-size:15pt;font-weight:800}.pt{color:#1f3a68;font-weight:700;font-size:10pt}
   .fig{text-align:center;margin:3mm 0}.fig img,.fig svg{max-width:120mm;max-height:80mm}
-  .work{border-top:0.3mm solid #ddd;color:#aaa;font-size:9pt;padding-top:1mm;margin-top:4mm;min-height:${perPage === 1 ? 150 : 70}mm}
+  .work{border-top:0.3mm solid #ddd;color:#aaa;font-size:9pt;padding-top:1mm;margin-top:4mm;min-height:${perPage === 1 ? 0 : 70}mm}${solved ? '.fig img,.fig svg{max-height:50mm}.solfig{margin-top:2mm}.solfig img{max-width:100%;max-height:140mm}' : ''}
   .sol{border-top:0.3mm solid #ddd;margin-top:3mm;padding-top:2mm}.ans{color:#1f3a68;font-size:11pt;margin-bottom:1mm}.ans b{font-size:14pt}
   .rub{margin-top:2mm;background:#f5f7fb;padding:2mm 4mm;border-radius:1.5mm;font-size:10pt}.rub ol{margin:1mm 0 0 5mm;padding:0}.rub span{color:#666}`;
   const kcss = document.querySelectorAll('style')[0].textContent;
@@ -2013,7 +2015,7 @@ async function bankLoadEntries(entries){
 function bankUnitName(r){ const o = r.출처 || {}; return (o.단원번호 ? String(o.단원번호).padStart(2, '0') + ' ' : '') + (o.단원명 || ''); }
 function bankAnswer(r){ return String(r.정답 || '').replace(/\$/g, '').trim(); }
 function bankIntAns(r){ const c = '①②③④⑤⑥⑦⑧⑨'.indexOf(bankAnswer(r)); if (c >= 0 && bankAnswer(r).length === 1 && (r.선택지 || []).length) return String(c + 1); const a = bankAnswer(r).replace(/^\{(.*)\}$/, '$1').replace(/\\[,;! ]/g, '').trim(); if (/^\d{1,3}$/.test(a)) return String(+a); if (!/^KMO/.test(r.id || '') || /\(\s*\d+\s*\)/.test(a)) return null; const u = a.replace(/\\(mathrm|text)|[{}()\s]|\\[,;! ]/g, '').match(/^(\d+)(\^\\circ|°|[ck]?m(\^?2)?|개|명|가지|번째|원|초)?$/); return u ? String(+u[1].slice(-3)) : null; }   // KMO는 1000으로 나눈 나머지를 답으로 적음(60°·5cm·3개처럼 단위가 붙은 정수는 수만)
-function bankTableText(json){ try { const t = JSON.parse(json); return '\n' + (t.grid || []).map(row => row.map(c => String(c || '').replace(/<br>/g, ' ')).join('  │  ')).join('\n') + '\n'; } catch(e){ return ''; } }
+function bankTableText(json){ try { const t = JSON.parse(json); if ((t.grid || []).length === 1 && t.grid[0].length === 1) return '\n' + String(t.grid[0][0] || '').replace(/ *<br> */g, '\n').trim() + '\n'; return '\n' + (t.grid || []).map(row => row.map(c => String(c || '').replace(/<br>/g, ' ')).join('  │  ')).join('\n') + '\n'; } catch(e){ return ''; } }
 function bankClean(s){
   return String(s || '').replace(/\[\[표:(\{[\s\S]*?\})\]\]/g, (m, j) => bankTableText(j)).replace(/\[\[img:[^\]]+\]\]/g, '').replace(/\[\[보기\]\]/g, '〈보기〉').replace(/\[\[\/보기\]\]/g, '')
     .replace(/\[\[(도형|풀이칸|그림:\d+)\]\]/g, '').replace(/<br\s*\/?>/g, '\n').replace(/\*\*(.+?)\*\*/g, '$1').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -2158,8 +2160,8 @@ async function bankMakeExam(o){
     const r = sel[i], src = r.출처 || {}, a = bankAnswer(r), proof = a === '(증명)', p = ex.probs[i] = {};
     p.statement = bankStatement(r); p.area = src.단원명 || ''; p.src = `${src.교재 || ''} ${src.단원명 || ''} ${src.번호 ?? ''}번`.replace(/\s+/g, ' ').trim(); p.bankId = r.id;
     p.type = proof ? '증명' : '구하기';
-    const solTxt = bankClean(r.해설); p.solution = (a && !proof ? `정답: $${a}$\n` : '') + (solTxt || '(교재 해설 그림 참고 · 문제은행 ' + r.id + ')');
     ex.answers[i] = ae ? (proof ? '' : a.slice(0, 80)) : (intAns[i] ?? '');
+    await bankSetSol(ex, i, r, a, proof);
     const ep = essPts[i];
     p.rubric = ep ? (proof ? [{ desc: '증명의 핵심 단계(필요한 성질·정리를 바르게 사용)', points: Math.round(ep * 0.7) }, { desc: '논리의 완결성(빠진 경우·순환논리 없음)', points: ep - Math.round(ep * 0.7) }]
       : [{ desc: '풀이 과정(식·근거)', points: Math.round(ep * 0.6) }, { desc: `정답 ${bankPlain(a)}`, points: ep - Math.round(ep * 0.6) }]) : [];
@@ -2248,11 +2250,22 @@ function bankDefaultRubric(r, ep){ const a = bankAnswer(r), proof = a === '(증�
 async function bankCopyProb(ex, i, r, mode){       // 교재 문제 그대로 (AI 없이)
   const ae = AE(ex), a = bankAnswer(r), proof = a === '(증명)', p = ex.probs[i] = { mode, src: `${bankSrc(r)} · ${SIM[mode].label}`, area: (r.출처 || {}).단원명 || '', bankId: r.id };
   p.statement = bankStatement(r); p.type = proof ? '증명' : '구하기';
-  const solTxt = bankClean(r.해설); p.solution = (a && !proof ? `정답: $${a}$\n` : '') + (solTxt || '(교재 해설 그림 참고 · 문제은행 ' + r.id + ')');
   ex.answers[i] = ae ? (proof ? '' : a.slice(0, 80)) : (bankIntAns(r) ?? '');
+  await bankSetSol(ex, i, r, a, proof);
   const ep = Number(ex.essPts[i]) || 0; p.rubric = ep ? bankDefaultRubric(r, ep) : [];
   p.svg = ''; p.img = false; await DB.del(probImgKey(ex.id, i)); delete IMG[probImgKey(ex.id, i)];
   const d = await bankFigureDataURL(r); if (d){ await setImg(probImgKey(ex.id, i), d); p.img = true; }
+}
+async function bankSetSol(ex, i, r, a, proof){       // 해설 글 + 해설 그림(있으면 위아래로 이어 한 장) — 해설지에 함께 인쇄
+  const p = ex.probs[i], txt = bankClean(r.해설), names = [...new Set([...String(r.해설 || '').matchAll(/\[\[img:([^\]]+)\]\]/g)].map(m => m[1].normalize('NFC')))];
+  const imgs = []; for (const nm of names){ const u = await bankImgURL(r, nm).catch(() => null); if (!u) continue; const im = new Image(); await new Promise(ok => { im.onload = ok; im.onerror = ok; im.src = u; }); if (im.naturalWidth) imgs.push(im); }
+  p.solImg = imgs.length > 0;
+  const same = a.replace(/[$\s]/g, '') === String(ex.answers[i] ?? '');
+  p.solution = [a && !proof && !same ? `정답: $${a}$` : '', txt || (p.solImg ? '' : '(교재 해설 그림 참고 · 문제은행 ' + r.id + ')')].filter(Boolean).join('\n');
+  if (!p.solImg) return;
+  const gap = 12, W = Math.max(...imgs.map(m => m.naturalWidth)), H = imgs.reduce((h, m) => h + m.naturalHeight + gap, -gap), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); let y = 0; imgs.forEach(m => { g.drawImage(m, 0, y); y += m.naturalHeight + gap; });
+  await setImg(solImgKey(ex.id, i), c.toDataURL('image/png'));
 }
 async function bankSolImages(r){ const out = []; for (const nm of [...String(r.해설 || '').matchAll(/\[\[img:([^\]]+)\]\]/g)].map(m => m[1].normalize('NFC')).slice(0, 2)){
   const u = await bankImgURL(r, nm); if (!u) continue; const im = new Image(); await new Promise(ok => { im.onload = ok; im.onerror = ok; im.src = u; }); if (!im.naturalWidth) continue;
@@ -2722,7 +2735,7 @@ function applyGenerated(ex, list, onlyIdx){
     if (i < 0 || i >= ex.n) return;
     const p = ex.probs[i] = { ...(ex.probs[i] || {}) };
     p.statement = g.statement || ''; p.solution = g.solution || ''; p.check = g.check || ''; p.area = g.area || '';
-    p.svg = cleanSVG(g.figure_svg || ''); p.img = false; delete p.verify; delete p.figUndo; p.src = 'AI 출제';
+    p.svg = cleanSVG(g.figure_svg || ''); p.img = false; delete p.solImg; delete p.verify; delete p.figUndo; p.src = 'AI 출제';
     p.rubric = Number(ex.essPts[i]) > 0 ? (g.rubric || []).map(r => ({ desc: String(r.desc || ''), points: Number(r.points) || 0 })) : [];
     if (AE(ex)) ex.answers[i] = String(g.answer ?? '').slice(0, 80);
     else if (g.answer != null && /^\d+$/.test(String(g.answer)) && +g.answer <= 999) ex.answers[i] = String(+g.answer);
@@ -2916,6 +2929,7 @@ function bind(){
       S.current = id; save(); render(); };
     $('exCopy').onclick = async () => { collect(); const base = exam(), id = 'e' + Date.now(), cp = JSON.parse(JSON.stringify(base)); cp.id = id; cp.name = base.name + ' (복사)'; cp.autoName = false;
       for (let i = 0; i < base.n; i++) if (base.probs[i] && base.probs[i].img){ const d = await getImg(probImgKey(base.id, i)); if (d) await setImg(probImgKey(id, i), d); }
+      for (let i = 0; i < base.n; i++) if (base.probs[i] && base.probs[i].solImg){ const d = await getImg(solImgKey(base.id, i)); if (d) await setImg(solImgKey(id, i), d); }
       S.exams.push(fixExam(cp)); S.current = id; save(); render(); };
     if ($('exDel')) $('exDel').onclick = () => deleteExam(exam());
   }
@@ -2964,7 +2978,7 @@ async function deleteExam(ex){
       if (b.used) delete b.used[`${u.page}:${u.no}`];
       if (b.usedNos){ const k = Object.keys(b.usedNos).find(n => sameNo(n, u.no)); if (k && String(b.usedNos[k]).includes(ex.name)) delete b.usedNos[k]; } }
   }
-  for (let i = 0; i < ex.n; i++){ DB.del(probImgKey(ex.id, i)); delete IMG[probImgKey(ex.id, i)]; }
+  for (let i = 0; i < ex.n; i++){ DB.del(probImgKey(ex.id, i)); delete IMG[probImgKey(ex.id, i)]; if (ex.probs[i] && ex.probs[i].solImg){ DB.del(solImgKey(ex.id, i)); delete IMG[solImgKey(ex.id, i)]; } }
   for (let k = 0; k < (ex.paperPages || 0); k++){ DB.del(`paper:${ex.id}:${k}`); delete IMG[`paper:${ex.id}:${k}`]; }
   for (const no of Object.keys(S.results[ex.id] || {})) for (let i = 0; i < ex.n; i++){ const k = imgKey(ex.id, no, i); if ((S.results[ex.id][no].essImg || {})[i]){ DB.del(k); delete IMG[k]; } }
   if (PRESETS.some(p => p.id === ex.id)){ S.settings.deletedPresets = [...new Set([...(S.settings.deletedPresets || []), ex.id])]; }
@@ -3014,7 +3028,7 @@ function bindProbs(){
       const list = await aiGenerate(one, o2, imgs); if (list[0]) applyGenerated(ex, [list[0]], i); save(); }); });
   document.querySelectorAll('[data-fill]').forEach(b => b.onclick = () => { const i = +b.dataset.fill;
     runBusy(`${i+1}번 교재 문제를 AI가 푸는 중…`, async () => { const d = await getImg(probImgKey(ex.id, i)); const j = await aiFromCrop(ex, i, d), p = ex.probs[i];
-      p.statement = p.statement || ''; p.solution = j.solution || ''; p.transcribed = j.statement || '';
+      p.statement = p.statement || ''; p.solution = j.solution || ''; delete p.solImg; p.transcribed = j.statement || '';
       if (Number(ex.essPts[i]) > 0) p.rubric = (j.rubric || []).map(r => ({ desc: String(r.desc || ''), points: Number(r.points) || 0 }));
       if (j.answer != null && /^\d+$/.test(String(j.answer)) && +j.answer <= 999) ex.answers[i] = String(+j.answer);
       else toast(`${i+1}번: 답이 0~999 정수가 아닙니다 (${j.answer_note || j.answer}). 묻는 값을 바꾸거나 정답을 직접 넣어 주세요.`);
