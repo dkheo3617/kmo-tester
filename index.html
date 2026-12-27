@@ -1158,6 +1158,54 @@ async function downloadGraded(ex, nos){
 }
 
 // ------------------------------------------------------------ 시험지·해설지
+// 12/27: KMO 모의고사(서술형 없음)는 학원 모의고사 양식 — 쪽마다 테두리·쪽 번호, 배점·시험시간, 「1000으로 나눈 나머지」 안내
+const isKmoMock = ex => ex.testType === '모의고사' && /KMO/i.test(`${ex.course || ''} ${ex.name || ''}`) && !AE(ex) && !essQs(ex).length;
+function pointRanges(ex){ const out = []; let a = 0; for (let i = 1; i <= ex.n; i++) if (i === ex.n || Number(ex.ansPts[i]) !== Number(ex.ansPts[a])){ out.push(`${i - a > 1 ? `${a + 1}~${i}` : i}번 ${ex.ansPts[a]}점`); a = i; } return out.length > 5 ? '' : out.join(', '); }
+async function kmoMockHTML(ex, solved, list){
+  const round = (/(\d+)\s*회/.exec(ex.name) || [])[1], nm = ex.name.replace(/^KMO\s+/, '').trim(), kindName = nm.replace(ex.course, '').replace(/\s*제?\s*\d+\s*회.*$/, '').trim() || '모의고사', tail = solved ? ' 해설' : '';
+  const date = String(ex.date || '').replace(/^(\d\d)\. */, '20$1. ').replace(/(\d)$/, '$1.');
+  const head = `<header><div class="sub">${esc(ex.course)} | ${esc(kindName)}${tail}</div><div class="title">${esc(ex.name)}</div>
+    <div class="meta">${[round && `제${round}회`, `총 ${ex.n}문항`, `${totalOf(ex)}점`, pointRanges(ex), ex.n === 20 && '시험시간 150분'].filter(Boolean).join(' · ')}</div>
+    <table class="info"><tr><th>날짜</th><td class="dt">${esc(date)}</td><th>이름</th><td class="nm"></td><th>점수</th><td class="sc">/ ${totalOf(ex)}</td></tr></table>
+    <div class="note">※ 모든 문항은 단답형입니다. 답이 1000 이상이면 1000으로 나눈 나머지를 OMR 답안지에 세 자리로 마킹하시오.</div></header>`;
+  const lines = t => { const L = String(t || '').split('\n'); return L.every(x => (x.match(/\$/g) || []).length % 2 === 0) ? L.map(x => `<div class="ln">${mathHTML(x) || '&nbsp;'}</div>`).join('') : `<div class="ln">${mathHTML(t)}</div>`; };
+  const qs = [];
+  for (let i = 0; i < ex.n; i++){
+    const p = ex.probs[i] || {}, fig = await figureHTML(ex, i), solImg = solved && p.solImg ? await getImg(solImgKey(ex.id, i)) : null;
+    qs.push(`<section><div class="qb"><b>${i + 1}.</b> <b class="pt">${pointLabel(ex, i)}</b> ${p.img && !p.statement ? '' : mathHTML(p.statement || '(문제 없음)')}</div>${fig ? `<div class="fig">${fig}</div>` : ''}<div class="work">풀이</div>${solved ? `<div class="ans"><b>정답</b> ${mathHTML(String(ex.answers[i] ?? ''))}</div>${p.solution ? lines(p.solution) : ''}${solImg ? `<div class="solfig"><img src="${solImg}" alt="${i + 1}번 해설"></div>` : ''}` : ''}</section>`);
+  }
+  const per = !solved && ex.perPage === 2 ? 2 : 1, groups = []; for (let i = 0; i < qs.length; i += per) groups.push(qs.slice(i, i + per).join(''));
+  const page = inner => `<div class="pp"><div class="bx"><div class="ct">${inner}</div><div class="ft"><span>${esc(ex.course)} | ${esc(nm.replace(ex.course, '').trim() || kindName)}${tail}</span><span class="no"></span></div></div></div>`;
+  const css = `@page{size:A4;margin:0}body{margin:0;color:#111;font-family:'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif}
+  .pp{position:relative;width:210mm;height:296.8mm;overflow:hidden;break-after:page;background:#fff}.pp:last-child{break-after:auto}
+  @media screen{html{background:#e9ecf1}.pp{margin:10mm auto;box-shadow:0 2px 10px rgba(0,0,0,.15)}}
+  .bx{position:absolute;left:12mm;top:12mm;width:186mm;height:273mm;box-sizing:border-box;border:0.35mm solid #111}
+  .ct{position:absolute;left:7.5mm;right:7.5mm;top:5.5mm;height:255mm;font-size:11pt;line-height:1.8;display:flex;flex-direction:column}
+  .ft{position:absolute;left:7.5mm;right:7.5mm;bottom:3mm;display:flex;justify-content:space-between;font-size:8.5pt;line-height:1.4;color:#333}
+  header{flex:none;margin-bottom:4mm}.sub{color:#1f3a68;font-weight:700;font-size:10pt;line-height:1.5}.title{font-size:20pt;font-weight:800;letter-spacing:-0.3pt;line-height:1.5}.meta{color:#666;font-size:9pt;line-height:1.6}
+  .info{border-collapse:collapse;margin:2.5mm 0;width:100%;font-size:9.5pt;line-height:1.5;table-layout:fixed}.info th,.info td{border:0.25mm solid #999;padding:1.6mm 2mm;text-align:center}.info th{background:#eef1f7;width:20mm}.info td.sc{text-align:right;padding-right:3mm}.note{font-size:9pt;line-height:1.6}
+  section{flex:1 1 0;min-height:min-content}.pt{color:#1f3a68}.fig{text-align:center;margin:3mm 0}.fig img,.fig svg{max-width:120mm;max-height:80mm}
+  .work{border-top:0.25mm solid #ccc;color:#999;font-size:9pt;line-height:1.6;padding-top:1mm;margin-top:4mm}${per === 2 ? '.work{min-height:55mm}' : ''}.ans b{color:#c0392b;margin-right:1.5mm}.ans{font-weight:700}.solfig img{display:block;max-width:100%;max-height:150mm}`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${document.querySelectorAll('style')[0].textContent}</style><style>${css}</style></head><body>${groups.map((g, k) => page((k ? '' : head) + g)).join('')}</body></html>`;
+  // 화면 밖에서 한 번 펼쳐 보고, 한 쪽을 넘치면 ① 두 문제면 나눔 ② 글자·그림을 조금 줄임 ③ 그래도 넘치면 해설 뒷부분을 다음 쪽으로
+  const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;height:400mm;border:0'; document.body.appendChild(fr);
+  try {
+    await new Promise(ok => { fr.onload = ok; fr.srcdoc = html; });
+    const doc = fr.contentDocument; try { await doc.fonts.ready; } catch(e){}
+    await Promise.all([...doc.images].map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
+    const over = ct => ct.scrollHeight > ct.clientHeight + 1, newPage = (pp, els) => { const c = pp.cloneNode(true), ct = c.querySelector('.ct'); ct.removeAttribute('style'); ct.innerHTML = ''; els.forEach(e => ct.appendChild(e)); pp.after(c); return c; };
+    doc.querySelectorAll('.katex').forEach(e => { const W = e.closest('.ct').clientWidth, w = Math.max(e.scrollWidth, ...[...e.querySelectorAll('.base')].map(x => x.getBoundingClientRect().width)); if (w > W) e.style.fontSize = (1.21 * W / w * 0.97).toFixed(3) + 'em'; });   // 테두리를 넘는 긴 식은 줄임
+    for (let pp = doc.querySelector('.pp'); pp; pp = pp.nextElementSibling){
+      const ct = pp.querySelector('.ct'), sec = ct.querySelectorAll(':scope > section');
+      if (over(ct) && sec.length > 1) newPage(pp, [sec[1]]);
+      for (const f of [10.5, 10, 9.5, 9]){ if (!over(ct)) break; ct.style.fontSize = f + 'pt'; ct.querySelectorAll('.fig img,.fig svg').forEach(e => { e.style.maxHeight = Math.round(80 * (f - 5) / 6) + 'mm'; }); ct.querySelectorAll('.solfig img').forEach(e => { e.style.maxHeight = Math.round(150 * (f - 2) / 9) + 'mm'; }); }
+      if (over(ct)){ const cur = ct.querySelector('section'), mv = doc.createElement('section'); while (over(ct) && cur.children.length > 1 && /^(ln|solfig)$/.test(cur.lastElementChild.className)) mv.prepend(cur.lastElementChild); if (mv.children.length) newPage(pp, [mv]); }
+    }
+    const pps = [...doc.querySelectorAll('.pp')]; pps.forEach((pp, k) => { pp.querySelector('.no').textContent = `${k + 1} / ${pps.length}`; });
+    const one = doc.body.innerHTML, headHTML = doc.head.innerHTML;
+    return `<!doctype html><html><head>${headHTML}</head><body>${list.map(stu => one.replace('<td class="nm"></td>', () => `<td class="nm">${stu ? `<b>${esc(stu.name)}</b> <span style="color:#777">${esc(stu.no)}번</span>` : ''}</td>`)).join('')}</body></html>`;
+  } finally { fr.remove(); }
+}
 async function paperHTML(ex, kind, list){
   if (AE(ex) && kind !== 'sol') return paperScanHTML(ex, list || 1);
   if (!list || kind === 'sol') list = [null];
@@ -1167,6 +1215,7 @@ async function paperHTML(ex, kind, list){
     return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:0}body{margin:0}.pp{position:relative;width:210mm;height:297mm;break-after:page;overflow:hidden}.pp:last-child{break-after:auto}
       .pp img{width:210mm;height:297mm;object-fit:contain;display:block}@media screen{html{background:#e9ecf1}.pp{margin:10mm auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15)}}.nm{position:absolute;right:12mm;top:6mm;font:700 11pt 'Apple SD Gothic Neo','Noto Sans KR',sans-serif;background:#fff;padding:1mm 3mm;border:0.3mm solid #999;border-radius:1mm}</style></head><body>${body}</body></html>`;
   }
+  if (isKmoMock(ex)) return kmoMockHTML(ex, kind === 'sol', list);
   const solved = kind === 'sol', perPage = ex.perPage || 1;
   const blocks = [];
   for (let i = 0; i < ex.n; i++){
